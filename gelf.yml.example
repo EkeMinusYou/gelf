@@ -5,6 +5,13 @@
 # 3. ~/.config/gelf/gelf.yml (fallback XDG config)
 # 4. ~/.gelf.yml (home directory - legacy format)
 
+# AI provider: "vertex_ai" (default) or "agy" (Antigravity CLI)
+provider: "vertex_ai"
+
+# Antigravity CLI settings (used when provider is "agy")
+# agy:
+#   command: "agy"
+
 vertex_ai:
   # Google Cloud Project ID for Vertex AI
   project_id: "your-gcp-project-id"
@@ -13,6 +20,8 @@ vertex_ai:
   location: "global"
 
 # Model definitions
+# Defaults for vertex_ai: flash=gemini-3.8-flash, pro=gemini-4-argon
+# Defaults for agy:       flash=gemini-4-carbon-low, pro=gemini-4-neon-medium
 model:
   flash: gemini-3.8-flash
   pro: gemini-3.1-pro-preview
@@ -68,7 +77,7 @@ pr:
 # Malformed or unreadable configuration files stop the command.
 #
 # Configuration priority (highest to lowest):
-# 1. Environment variables (VERTEXAI_PROJECT, VERTEXAI_LOCATION)
+# 1. Environment variables (GELF_PROVIDER, GELF_AGY_COMMAND, VERTEXAI_PROJECT, VERTEXAI_LOCATION)
 # 2. This configuration file
 # 3. Built-in defaults
 #

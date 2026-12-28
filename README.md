@@ -364,9 +364,9 @@ This allows you to set a global default language, override it for specific comma
 - **Commit Target**: Staged changes only (`git diff --staged`)
 - **PR Target**: Committed changes between base branch and `HEAD`
 - **PR Hosts**: GitHub (via `gh`) and Gitea (via `tea api`)
-- **AI Provider**: Vertex AI (Gemini models)
-- **Default Flash Model**: gemini-3.8-flash
-- **Default Pro Model**: gemini-4-argon
+- **AI Provider**: Vertex AI (default, Gemini models) or Antigravity CLI (`agy`)
+- **Default Flash Model**: `gemini-3.8-flash` (`vertex_ai`) / `gemini-4-carbon-low` (`agy`)
+- **Default Pro Model**: `gemini-4-argon` (`vertex_ai`) / `gemini-4-neon-medium` (`agy`)
 - **UI Framework**: Bubble Tea (TUI)
 - **CLI Framework**: Cobra
 
@@ -394,6 +394,9 @@ internal/
 │   ├── gh.go        # GitHub repository and PR API operations
 │   └── template.go  # GitHub PR template resolution
 ├── ai/
+│   ├── agy.go       # Antigravity CLI (agy) integration
+│   ├── cache.go     # Local commit message cache
+│   ├── stream.go    # Streaming response collector
 │   └── vertex.go    # Vertex AI integration (commit messages and PR generation)
 ├── ui/
 │   ├── session.go   # Per-command input, output, and styles
@@ -428,13 +431,18 @@ The interface features color-coded states, animated progress indicators, and int
 
 Settings are applied in the following order (highest to lowest priority):
 
-1. **Environment variables** (for Vertex AI settings only)
+1. **Environment variables** (for provider, `agy` command, and Vertex AI settings)
 2. **Configuration file** (`gelf.yml`)
 3. **Default values**
 
 ### Configuration File Options
 
 ```yaml
+provider: string         # AI provider: "vertex_ai" or "agy" (default: vertex_ai)
+
+agy:
+  command: string        # Antigravity CLI binary/path when provider is "agy" (default: agy)
+
 vertex_ai:
   project_id: string     # Google Cloud project ID
   location: string       # Vertex AI location (default: global)
@@ -442,10 +450,10 @@ vertex_ai:
 
 model:
   flash:
-    name: string        # Flash model ID (default: gemini-3.8-flash)
+    name: string        # Flash model ID (default: gemini-3.8-flash for vertex_ai, gemini-4-carbon-low for agy)
     location: string    # Endpoint for this model (inherits vertex_ai.location)
   pro:
-    name: string        # Higher-capability model ID (default: gemini-4-argon)
+    name: string        # Higher-capability model ID (default: gemini-4-argon for vertex_ai, gemini-4-neon-medium for agy)
     location: string    # Endpoint for this model (inherits vertex_ai.location)
 
 language: string         # Global default language (default: english)
@@ -497,9 +505,11 @@ Configuration files that are missing are skipped during discovery. Malformed YAM
 
 | Variable | Description | Default Value | Required |
 |----------|-------------|---------------|----------|
+| `GELF_PROVIDER` | AI provider override (`vertex_ai` or `agy`) | `vertex_ai` | ❌ |
+| `GELF_AGY_COMMAND` | Path/name of the `agy` CLI binary when using `provider: agy` | `agy` | ❌ |
 | `GELF_CREDENTIALS` | Path to service account key file (gelf-specific, takes priority) | - | ⚠️* |
 | `GOOGLE_APPLICATION_CREDENTIALS` | Path to service account key file (ADC fallback) | - | ⚠️* |
-| `VERTEXAI_PROJECT` or `GOOGLE_CLOUD_PROJECT` | Google Cloud project ID | - | ✅ |
+| `VERTEXAI_PROJECT` or `GOOGLE_CLOUD_PROJECT` | Google Cloud project ID (`vertex_ai` provider) | - | ✅ |
 | `VERTEXAI_LOCATION` | Vertex AI location | `global` | ❌ |
 
 *Either `GELF_CREDENTIALS` or `GOOGLE_APPLICATION_CREDENTIALS` is required unless ADC is already available (e.g., `gcloud auth application-default login`, Workload Identity, or GCE/GKE metadata). If both are set, `GELF_CREDENTIALS` takes priority.

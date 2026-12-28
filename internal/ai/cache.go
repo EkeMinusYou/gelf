@@ -34,7 +34,7 @@ func NewCommitCache() *CommitCache {
 }
 
 type commitCacheScope struct {
-	Repository, Project, Location, APIVersion, Model, Thinking, Endpoint, FullDiffHash string
+	Provider, Command, Repository, Project, Location, APIVersion, Model, Thinking, Endpoint, FullDiffHash string
 }
 
 type commitCacheEntry struct {
@@ -53,7 +53,12 @@ func (c *CommitCache) Wrap(client Client, cfg *config.Config, model, root, fullD
 	if c == nil || c.Dir == "" || root == "" {
 		return client
 	}
+	command := ""
+	if cfg.Provider == config.ProviderAgy {
+		command = cfg.AgyCommand
+	}
 	return &cachedCommitClient{Client: client, cache: c, scope: commitCacheScope{
+		Provider: cfg.Provider, Command: command,
 		Repository: root, Project: cfg.ProjectID, Location: cfg.Location,
 		APIVersion: cfg.APIVersion, Model: model, Thinking: cfg.CommitThinking,
 		Endpoint: os.Getenv("GOOGLE_VERTEX_BASE_URL"), FullDiffHash: cacheHash(fullDiff),

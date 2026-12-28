@@ -22,8 +22,14 @@ const DefaultCommitThinking = "minimal"
 
 const DefaultCommitTimeout = 60 * time.Second
 const DefaultAPIVersion = "v1"
+const ProviderVertexAI = "vertex_ai"
+const ProviderAgy = "agy"
+const DefaultProvider = ProviderVertexAI
+const DefaultAgyCommand = "agy"
 const DefaultFlashModel = "gemini-3.8-flash"
 const DefaultProModel = "gemini-4-argon"
+const DefaultAgyFlashModel = "gemini-4-carbon-low"
+const DefaultAgyProModel = "gemini-4-neon-medium"
 
 // Model keeps a model ID and its serving location together through alias resolution.
 type Model struct {
@@ -50,6 +56,8 @@ func (m *Model) UnmarshalYAML(node *yaml.Node) error {
 }
 
 type Config struct {
+	Provider             string
+	AgyCommand           string
 	ProjectID            string
 	Location             string
 	APIVersion           string
@@ -75,6 +83,10 @@ type Config struct {
 }
 
 type FileConfig struct {
+	Provider string `yaml:"provider"`
+	Agy      struct {
+		Command string `yaml:"command"`
+	} `yaml:"agy"`
 	VertexAI struct {
 		ProjectID  string `yaml:"project_id"`
 		Location   string `yaml:"location"`
@@ -121,6 +133,25 @@ func Load() (*Config, error) {
 	}
 
 	// Environment variables override file config
+	provider := os.Getenv("GELF_PROVIDER")
+	if provider == "" {
+		provider = fileConfig.Provider
+	}
+	if provider == "" {
+		provider = DefaultProvider
+	}
+	if provider != ProviderVertexAI && provider != ProviderAgy {
+		return nil, fmt.Errorf("invalid provider setting %q: expected %s or %s", provider, ProviderVertexAI, ProviderAgy)
+	}
+
+	agyCommand := os.Getenv("GELF_AGY_COMMAND")
+	if agyCommand == "" {
+		agyCommand = fileConfig.Agy.Command
+	}
+	if agyCommand == "" {
+		agyCommand = DefaultAgyCommand
+	}
+
 	projectID := os.Getenv("VERTEXAI_PROJECT")
 	if projectID == "" {
 		projectID = os.Getenv("GOOGLE_CLOUD_PROJECT")
@@ -142,9 +173,13 @@ func Load() (*Config, error) {
 	}
 
 	// Define model names
+	defaultFlashModel, defaultProModel := DefaultFlashModel, DefaultProModel
+	if provider == ProviderAgy {
+		defaultFlashModel, defaultProModel = DefaultAgyFlashModel, DefaultAgyProModel
+	}
 	flashModel := fileConfig.Model.Flash
 	if flashModel.Name == "" {
-		flashModel.Name = DefaultFlashModel
+		flashModel.Name = defaultFlashModel
 	}
 	if flashModel.Location == "" {
 		flashModel.Location = location
@@ -152,7 +187,7 @@ func Load() (*Config, error) {
 
 	proModel := fileConfig.Model.Pro
 	if proModel.Name == "" {
-		proModel.Name = DefaultProModel
+		proModel.Name = defaultProModel
 	}
 	if proModel.Location == "" {
 		proModel.Location = location
@@ -222,6 +257,7 @@ func Load() (*Config, error) {
 	}
 
 	cfg := &Config{
+		Provider: provider, AgyCommand: agyCommand,
 		ProjectID: projectID, Location: location, APIVersion: apiVersion,
 		FlashModel: flashModel, ProModel: proModel,
 		CommitLanguage: commitLanguage, CommitMaxDiffBytes: commitMaxDiffBytes, CommitThinking: commitThinking,

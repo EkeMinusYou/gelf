@@ -39,7 +39,7 @@ func defaultDependencies() dependencies {
 		FindSessions: sessionlog.Discover,
 		CommitCache:  ai.NewCommitCache(),
 		NewAI: func(ctx context.Context, cfg *config.Config, model string) (ai.Client, error) {
-			return ai.NewVertexAIClient(ctx, cfg, model)
+			return ai.NewClient(ctx, cfg, model)
 		},
 	}
 }

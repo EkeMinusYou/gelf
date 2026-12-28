@@ -62,6 +62,13 @@ type VertexAIClient struct {
 
 const commitRetryAfter = 20 * time.Second
 
+func NewClient(ctx context.Context, cfg *config.Config, model string) (Client, error) {
+	if cfg.Provider == config.ProviderAgy {
+		return NewAgyClient(cfg, model)
+	}
+	return NewVertexAIClient(ctx, cfg, model)
+}
+
 func NewVertexAIClient(ctx context.Context, cfg *config.Config, model string) (*VertexAIClient, error) {
 	apiVersion := cfg.APIVersion
 	if apiVersion == "" {
@@ -108,6 +115,18 @@ func initialCommitPrompt(input CommitInput) string {
 }
 
 func (v *VertexAIClient) ReviseCommitMessage(ctx context.Context, input CommitInput, previous, instructions string) (string, error) {
+	prompt, err := reviseCommitPrompt(input, previous, instructions)
+	if err != nil {
+		return "", err
+	}
+	text, err := v.generateCommit(ctx, prompt, input.OnProgress)
+	if err != nil {
+		return "", fmt.Errorf("failed to revise commit message: %w", err)
+	}
+	return text, nil
+}
+
+func reviseCommitPrompt(input CommitInput, previous, instructions string) (string, error) {
 	if strings.TrimSpace(previous) == "" {
 		return "", fmt.Errorf("previous commit message is required for revision")
 	}
@@ -123,14 +142,9 @@ func (v *VertexAIClient) ReviseCommitMessage(ctx context.Context, input CommitIn
 <revision_instructions>
 %s
 </revision_instructions>`, previous, instructions)
-	prompt := commitPrompt(`<task>Revise the current commit message for the staged changes below.
+	return commitPrompt(`<task>Revise the current commit message for the staged changes below.
 Apply the revision instructions faithfully and keep everything they do not affect.
-The instructions take precedence over the format and style rules.</task>`, input, revision)
-	text, err := v.generateCommit(ctx, prompt, input.OnProgress)
-	if err != nil {
-		return "", fmt.Errorf("failed to revise commit message: %w", err)
-	}
-	return text, nil
+The instructions take precedence over the format and style rules.</task>`, input, revision), nil
 }
 
 func commitPrompt(task string, input CommitInput, suffix string) string {
@@ -178,9 +192,13 @@ Branch: %s
 }
 
 func (v *VertexAIClient) GeneratePullRequestContent(ctx context.Context, input PullRequestInput) (*PullRequestContent, error) {
+	return v.generatePR(ctx, initialPRPrompt(input))
+}
+
+func initialPRPrompt(input PullRequestInput) string {
 	titleLanguage, bodyLanguage, template := input.promptSettings()
 
-	prompt := fmt.Sprintf(`You are an expert software engineer writing a pull request title and description.
+	return fmt.Sprintf(`You are an expert software engineer writing a pull request title and description.
 
 OUTPUT FORMAT:
 - Respond with ONLY a valid JSON object.
@@ -222,21 +240,27 @@ PR_TEMPLATE:
 AGENT_SESSION_CONTEXT:
 %s
 `, titleLanguage, bodyLanguage, input.BaseBranch, input.HeadBranch, input.CommitLog, input.DiffStat, input.Diff, template, input.SessionContext)
-
-	return v.generatePR(ctx, prompt)
 }
 
 func (v *VertexAIClient) RevisePullRequestContent(ctx context.Context, input PullRequestInput, previous *PullRequestContent, instructions string) (*PullRequestContent, error) {
+	prompt, err := revisePRPrompt(input, previous, instructions)
+	if err != nil {
+		return nil, err
+	}
+	return v.generatePR(ctx, prompt)
+}
+
+func revisePRPrompt(input PullRequestInput, previous *PullRequestContent, instructions string) (string, error) {
 	if previous == nil {
-		return nil, fmt.Errorf("previous content is required for revision")
+		return "", fmt.Errorf("previous content is required for revision")
 	}
 	if strings.TrimSpace(instructions) == "" {
-		return nil, fmt.Errorf("revision instructions are empty")
+		return "", fmt.Errorf("revision instructions are empty")
 	}
 
 	titleLanguage, bodyLanguage, template := input.promptSettings()
 
-	prompt := fmt.Sprintf(`You are an expert software engineer revising a pull request title and description based on user feedback.
+	return fmt.Sprintf(`You are an expert software engineer revising a pull request title and description based on user feedback.
 
 OUTPUT FORMAT:
 - Respond with ONLY a valid JSON object.
@@ -284,9 +308,7 @@ CURRENT_BODY:
 
 USER_REVISION_INSTRUCTIONS:
 %s
-`, titleLanguage, bodyLanguage, input.BaseBranch, input.HeadBranch, input.CommitLog, input.DiffStat, input.Diff, template, input.SessionContext, previous.Title, previous.Body, instructions)
-
-	return v.generatePR(ctx, prompt)
+`, titleLanguage, bodyLanguage, input.BaseBranch, input.HeadBranch, input.CommitLog, input.DiffStat, input.Diff, template, input.SessionContext, previous.Title, previous.Body, instructions), nil
 }
 
 // generateCommit bounds the entire generation, including thinking fallbacks.
@@ -405,6 +427,11 @@ func (v *VertexAIClient) generatePR(ctx context.Context, prompt string) (*PullRe
 	if err != nil {
 		return nil, fmt.Errorf("failed to generate pull request content: %w", err)
 	}
+	return parsePRContent(text)
+}
+
+func parsePRContent(text string) (*PullRequestContent, error) {
+	text = strings.TrimSpace(text)
 	if strings.HasPrefix(text, "```") {
 		if newline := strings.IndexByte(text, '\n'); newline >= 0 && strings.HasSuffix(text, "```") {
 			text = strings.TrimSpace(text[newline+1 : len(text)-3])

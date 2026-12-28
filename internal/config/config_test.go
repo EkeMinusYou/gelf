@@ -17,7 +17,7 @@ func configEnv(t *testing.T) string {
 	t.Chdir(dir)
 	t.Setenv("HOME", dir)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "xdg"))
-	for _, name := range []string{"VERTEXAI_PROJECT", "GOOGLE_CLOUD_PROJECT", "VERTEXAI_LOCATION"} {
+	for _, name := range []string{"VERTEXAI_PROJECT", "GOOGLE_CLOUD_PROJECT", "VERTEXAI_LOCATION", "GELF_PROVIDER", "GELF_AGY_COMMAND"} {
 		t.Setenv(name, "")
 	}
 	return dir
@@ -28,6 +28,9 @@ func TestConfigurationDefaultsAndPrecedence(t *testing.T) {
 	cfg, err := Load()
 	if err != nil {
 		t.Fatal(err)
+	}
+	if cfg.Provider != ProviderVertexAI || cfg.AgyCommand != DefaultAgyCommand {
+		t.Fatalf("default provider: provider=%q agy_command=%q", cfg.Provider, cfg.AgyCommand)
 	}
 	if cfg.APIVersion != "v1" || cfg.CommitModel != cfg.FlashModel || cfg.PRModel != cfg.ProModel || cfg.CommitMaxDiffBytes != 100000 || cfg.PRMaxDiffBytes != 100000 || cfg.CommitThinking != "minimal" || cfg.CommitTimeout != time.Minute || cfg.Color != "always" || cfg.PRSessionLogs || cfg.PRMaxSessionLogBytes != 20000 || cfg.PRSessionLogCount != 3 || cfg.PRProvider != "auto" {
 		t.Fatalf("defaults: %+v", cfg)
@@ -60,7 +63,7 @@ func TestConfigurationDefaultsAndPrecedence(t *testing.T) {
 }
 
 func TestInvalidConfigurationIsAnError(t *testing.T) {
-	for _, content := range []string{"commit: [invalid", "color: invalid", "commit:\n  max_diff_bytes: -1", "pr:\n  max_diff_bytes: -1", "pr:\n  max_session_log_bytes: -1", "pr:\n  session_log_count: -1", "pr:\n  session_log_count: 0", "commit:\n  thinking: none", "pr:\n  provider: invalid", "commit:\n  timeout: invalid", "commit:\n  timeout: 0s", "commit:\n  timeout: -1s", "model:\n  flash: [invalid]", "model:\n  pro: 123", "model:\n  flash:\n    location: [invalid]"} {
+	for _, content := range []string{"provider: unknown", "commit: [invalid", "color: invalid", "commit:\n  max_diff_bytes: -1", "pr:\n  max_diff_bytes: -1", "pr:\n  max_session_log_bytes: -1", "pr:\n  session_log_count: -1", "pr:\n  session_log_count: 0", "commit:\n  thinking: none", "pr:\n  provider: invalid", "commit:\n  timeout: invalid", "commit:\n  timeout: 0s", "commit:\n  timeout: -1s", "model:\n  flash: [invalid]", "model:\n  pro: 123", "model:\n  flash:\n    location: [invalid]"} {
 		t.Run(content, func(t *testing.T) {
 			dir := configEnv(t)
 			testutil.Write(t, dir, "gelf.yml", content)
@@ -75,6 +78,32 @@ func TestInvalidConfigurationIsAnError(t *testing.T) {
 	}
 	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "gelf.yml") {
 		t.Fatalf("unreadable config silently ignored: %v", err)
+	}
+}
+
+func TestAgyProviderConfigurationAndEnvOverrides(t *testing.T) {
+	dir := configEnv(t)
+	testutil.Write(t, dir, "gelf.yml", "provider: agy\nagy:\n  command: /custom/agy\n")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Provider != ProviderAgy || cfg.AgyCommand != "/custom/agy" {
+		t.Fatalf("agy config: provider=%q command=%q", cfg.Provider, cfg.AgyCommand)
+	}
+	if cfg.FlashModel.Name != DefaultAgyFlashModel || cfg.ProModel.Name != DefaultAgyProModel || cfg.CommitModel.Name != DefaultAgyFlashModel || cfg.PRModel.Name != DefaultAgyProModel {
+		t.Fatalf("agy default models: flash=%+v pro=%+v commit=%+v pr=%+v", cfg.FlashModel, cfg.ProModel, cfg.CommitModel, cfg.PRModel)
+	}
+
+	testutil.Write(t, dir, "gelf.yml", "provider: vertex_ai\nagy:\n  command: /file/agy\n")
+	t.Setenv("GELF_PROVIDER", "agy")
+	t.Setenv("GELF_AGY_COMMAND", "/env/agy")
+	cfg, err = Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Provider != ProviderAgy || cfg.AgyCommand != "/env/agy" || cfg.FlashModel.Name != DefaultAgyFlashModel || cfg.ProModel.Name != DefaultAgyProModel {
+		t.Fatalf("agy env overrides: %+v", cfg)
 	}
 }
 
